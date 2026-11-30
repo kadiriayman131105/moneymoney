@@ -17,8 +17,10 @@ export async function db() {
       id integer primary key,
       moi jsonb not null,
       nouran jsonb not null,
-      updated_at timestamptz not null default now()
+      updated_at timestamptz not null default now(),
+      rev bigint not null default 0
     )`
+    await sql`alter table app_state add column if not exists rev bigint not null default 0`
     ready = true
   }
   return sql

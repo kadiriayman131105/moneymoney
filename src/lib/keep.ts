@@ -19,15 +19,46 @@ export function readKept(key: string) {
   return null
 }
 
-let onWrite: (() => void) | null = null
+const REV = 'mm-rev'
+const pushListeners = new Set<() => void>()
+const dataListeners = new Set<() => void>()
+
+export function readRev() {
+  const value = Number(localStorage.getItem(REV) || '0')
+  return Number.isFinite(value) ? String(value) : '0'
+}
 
 export function watchKept(listener: () => void) {
-  onWrite = listener
+  pushListeners.add(listener)
+  return () => { pushListeners.delete(listener) }
+}
+
+export function subscribeKept(listener: () => void) {
+  dataListeners.add(listener)
+  return () => { dataListeners.delete(listener) }
+}
+
+function emitData() {
+  for (const listener of dataListeners) listener()
 }
 
 export function writeKept(key: string, value: string, options?: { silent?: boolean }) {
   const current = localStorage.getItem(key)
+  if (current === value) return
   if (current && canParse(current)) localStorage.setItem(backupKey(key), current)
   localStorage.setItem(key, value)
-  if (!options?.silent) onWrite?.()
+  const rev = Number(localStorage.getItem(REV) || '0')
+  localStorage.setItem(REV, String(Number.isFinite(rev) ? rev + 1 : 1))
+  emitData()
+  if (!options?.silent) {
+    for (const listener of pushListeners) listener()
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'mm-simple-v1' || event.key === 'mm-nouran-v1' || (event.key != null && event.key.startsWith('mm-backup:'))) {
+      emitData()
+    }
+  })
 }

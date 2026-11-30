@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { AmountField, Button, DateField, ErrorText, Sheet, TextField } from '../components/ui.tsx'
 import { isISODate, shortDate, todayISO } from '../lib/dates.ts'
 import { amountToInput, mad, parseAmount, round2 } from '../lib/format.ts'
-import { readKept, writeKept } from '../lib/keep.ts'
+import { readKept } from '../lib/keep.ts'
+import { useKeptValue } from '../lib/kept-state.ts'
 
 type Kind = 'sale' | 'credit' | 'purchase' | 'staff'
 
@@ -125,9 +126,10 @@ function load(): { book: Book; protect: boolean } {
 }
 
 export function NouranCaisse() {
-  const [loaded] = useState(load)
-  const protect = useRef(loaded.protect)
-  const [book, setBook] = useState<Book>(loaded.book)
+  const [book, setBook] = useKeptValue(KEY, () => {
+    const loaded = load()
+    return { value: loaded.book, protect: loaded.protect }
+  }, (value) => JSON.stringify(value))
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [openingOpen, setOpeningOpen] = useState(false)
@@ -143,11 +145,6 @@ export function NouranCaisse() {
   const [payAmount, setPayAmount] = useState('')
   const [payDate, setPayDate] = useState(todayISO())
   const [payError, setPayError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (protect.current) return
-    writeKept(KEY, JSON.stringify(book))
-  }, [book])
 
   const editing = book.moves.find((move) => move.id === editId) ?? null
   const paying = book.moves.find((move) => move.id === payId) ?? null

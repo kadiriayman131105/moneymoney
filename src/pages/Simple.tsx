@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { NouranCaisse } from './NouranCaisse.tsx'
 import { AmountField, Button, DateField, ErrorText, Segmented, Sheet, TextField } from '../components/ui.tsx'
 import { isISODate, shortDate, todayISO } from '../lib/dates.ts'
 import { amountToInput, mad, parseAmount, round2 } from '../lib/format.ts'
-import { readKept, writeKept } from '../lib/keep.ts'
+import { readKept } from '../lib/keep.ts'
+import { useKeptValue } from '../lib/kept-state.ts'
 import { loadCopyFile, saveCopyFile } from '../lib/remote.ts'
 
 type Kind = 'credit' | 'loan'
@@ -92,9 +93,10 @@ function load(): { entries: Entry[]; protect: boolean } {
 }
 
 export function Simple() {
-  const [loaded] = useState(load)
-  const protect = useRef(loaded.protect)
-  const [entries, setEntries] = useState<Entry[]>(loaded.entries)
+  const [entries, setEntries] = useKeptValue(KEY, () => {
+    const loaded = load()
+    return { value: loaded.entries, protect: loaded.protect }
+  }, (value) => JSON.stringify(value))
   const [view, setView] = useState<View>('now')
   const [space, setSpace] = useState<'moi' | 'nouran'>('moi')
   const [open, setOpen] = useState(false)
@@ -112,11 +114,6 @@ export function Simple() {
   const [payError, setPayError] = useState<string | null>(null)
   const [copyOpen, setCopyOpen] = useState(false)
   const [copyError, setCopyError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (protect.current) return
-    writeKept(KEY, JSON.stringify(entries))
-  }, [entries])
 
   const editing = entries.find((entry) => entry.id === editId) ?? null
   const paying = entries.find((entry) => entry.id === payId) ?? null
@@ -415,7 +412,16 @@ export function Simple() {
               const file = event.target.files?.[0]
               event.target.value = ''
               if (!file) return
-              void loadCopyFile(file).then(() => window.location.reload()).catch(() => setCopyError('Ce fichier n’est pas une copie Moneymoney.'))
+              void loadCopyFile(file).then(
+                () => window.location.reload(),
+                (error: unknown) => {
+                  if (error instanceof Error && error.message === 'upload') {
+                    window.location.reload()
+                    return
+                  }
+                  setCopyError('Ce fichier n’est pas une copie Moneymoney.')
+                },
+              )
             }}
           />
           <span className="block w-full rounded-lg bg-soft px-4 py-2.5 text-center text-[15px] font-semibold">Remettre une copie</span>
