@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from './components/ui.tsx'
 import { isGateOpen, openGate, passwordMatches } from './gate.ts'
 import { loginOnline, startSync, syncAfterLogin } from './lib/remote.ts'
+import { ThemeToggle } from './theme.tsx'
 
 export function PasswordGate({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(isGateOpen)
@@ -49,7 +50,8 @@ export function PasswordGate({ children }: { children: ReactNode }) {
 
   if (!open) {
     return (
-      <div className="grid min-h-dvh place-items-center px-4">
+      <div className="relative grid min-h-dvh place-items-center px-4">
+        <ThemeToggle className="absolute top-4 right-4" />
         <form className="w-full max-w-sm rounded-lg bg-elev px-5 py-6 shadow-[0_1px_2px_rgba(0,0,0,0.12)]" onSubmit={submit}>
           <h1 className="text-xl font-bold">Mot de passe</h1>
           <p className="mt-1 mb-4 text-sm text-muted">Cette page s’ouvre seulement pour toi.</p>

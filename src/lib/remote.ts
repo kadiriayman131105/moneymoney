@@ -362,29 +362,3 @@ export function startSync() {
   }, 15000)
 }
 
-export async function saveCopyFile() {
-  const file = new File([JSON.stringify(readLocalState())], 'moneymoney.json', { type: 'application/json' })
-  if (navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file], title: 'Moneymoney' })
-    return
-  }
-  const url = URL.createObjectURL(file)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'moneymoney.json'
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
-export async function loadCopyFile(file: File) {
-  const parsed = JSON.parse(await file.text()) as CloudState
-  if (!parsed || !Array.isArray(parsed.moi) || !parsed.nouran || typeof parsed.nouran.opening !== 'number' || !Array.isArray(parsed.nouran.moves)) {
-    throw new Error('bad file')
-  }
-  const state = { moi: parsed.moi, nouran: { opening: parsed.nouran.opening, moves: parsed.nouran.moves } }
-  writeLocal(state)
-  markDirty()
-  localStorage.setItem(FORCE, '1')
-  const pushed = await enqueue(() => pushState(true))
-  if (pushed.status !== 'ok') throw new Error('upload')
-}
