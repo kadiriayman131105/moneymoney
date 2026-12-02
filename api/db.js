@@ -21,6 +21,7 @@ export async function db() {
       rev bigint not null default 0
     )`
     await sql`alter table app_state add column if not exists rev bigint not null default 0`
+    await sql`alter table app_state add column if not exists saving jsonb not null default '{"goal":0,"endDate":"","startedOn":"","moves":[]}'::jsonb`
     ready = true
   }
   return sql

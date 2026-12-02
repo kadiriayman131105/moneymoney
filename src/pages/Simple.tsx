@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { NouranCaisse } from './NouranCaisse.tsx'
+import { Saving } from './Saving.tsx'
 import { AmountField, Button, DateField, ErrorText, Segmented, Sheet, TextField } from '../components/ui.tsx'
 import { isISODate, shortDate, todayISO } from '../lib/dates.ts'
 import { amountToInput, mad, parseAmount, round2 } from '../lib/format.ts'
@@ -98,7 +99,7 @@ export function Simple() {
     return { value: loaded.entries, protect: loaded.protect }
   }, (value) => JSON.stringify(value))
   const [view, setView] = useState<View>('now')
-  const [space, setSpace] = useState<'moi' | 'nouran'>('moi')
+  const [space, setSpace] = useState<'moi' | 'nouran' | 'saving'>('moi')
   const [open, setOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const [payId, setPayId] = useState<string | null>(null)
@@ -257,15 +258,16 @@ export function Simple() {
     <div className="min-h-dvh">
       <header className="sticky top-0 z-30 border-b border-line bg-elev">
         <div className="relative mx-auto flex h-14 max-w-md items-center justify-center px-14">
-          <div className="flex rounded-full bg-soft p-1 text-[15px] font-semibold">
-            <button type="button" className={space === 'moi' ? 'rounded-full bg-elev px-6 py-1.5 text-gold shadow-sm' : 'rounded-full px-6 py-1.5 text-muted'} onClick={() => setSpace('moi')}>Moi</button>
-            <button type="button" className={space === 'nouran' ? 'rounded-full bg-elev px-6 py-1.5 text-gold shadow-sm' : 'rounded-full px-6 py-1.5 text-muted'} onClick={() => setSpace('nouran')}>Nouran</button>
+          <div className="flex rounded-full bg-soft p-1 text-[13px] font-semibold">
+            <button type="button" className={space === 'moi' ? 'rounded-full bg-elev px-2.5 py-1.5 text-gold shadow-sm' : 'rounded-full px-2.5 py-1.5 text-muted'} onClick={() => setSpace('moi')}>Crédit</button>
+            <button type="button" className={space === 'nouran' ? 'rounded-full bg-elev px-2.5 py-1.5 text-gold shadow-sm' : 'rounded-full px-2.5 py-1.5 text-muted'} onClick={() => setSpace('nouran')}>Nouran</button>
+            <button type="button" className={space === 'saving' ? 'rounded-full bg-elev px-2.5 py-1.5 text-gold shadow-sm' : 'rounded-full px-2.5 py-1.5 text-muted'} onClick={() => setSpace('saving')}>Épargne</button>
           </div>
           <ThemeToggle className="absolute right-4" />
         </div>
       </header>
 
-      {space === 'nouran' ? <NouranCaisse /> : (
+      {space === 'nouran' ? <NouranCaisse /> : space === 'saving' ? <Saving /> : (
       <>
       <div className="mx-auto w-full max-w-md px-4 pt-3 pb-28">
         <Segmented

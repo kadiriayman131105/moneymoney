@@ -2,14 +2,23 @@ import { readKept, watchKept, writeKept } from './keep.ts'
 
 const MOI = 'mm-simple-v1'
 const NOURAN = 'mm-nouran-v1'
+const SAVING = 'mm-saving-v1'
 const DIRTY = 'mm-sync-dirty'
 const FORCE = 'mm-sync-force'
 const BASE = 'mm-sync-rev'
 const SNAP = 'mm-sync-snap'
 
+export type SavingState = {
+  goal: number
+  endDate: string
+  startedOn: string
+  moves: unknown[]
+}
+
 export type CloudState = {
   moi: unknown[]
   nouran: { opening: number; moves: unknown[] }
+  saving: SavingState
 }
 
 type RemoteSnapshot = { state: CloudState; rev: number }
@@ -19,12 +28,20 @@ export function markDirty() {
   localStorage.setItem(DIRTY, '1')
 }
 
+function emptySaving(): SavingState {
+  return { goal: 0, endDate: '', startedOn: '', moves: [] }
+}
+
 function emptyState(): CloudState {
-  return { moi: [], nouran: { opening: 0, moves: [] } }
+  return { moi: [], nouran: { opening: 0, moves: [] }, saving: emptySaving() }
+}
+
+function savingEmpty(saving: SavingState) {
+  return saving.goal === 0 && saving.endDate === '' && saving.startedOn === '' && saving.moves.length === 0
 }
 
 function isEmpty(state: CloudState) {
-  return state.moi.length === 0 && state.nouran.opening === 0 && state.nouran.moves.length === 0
+  return state.moi.length === 0 && state.nouran.opening === 0 && state.nouran.moves.length === 0 && savingEmpty(state.saving)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,8 +60,12 @@ function sameJson(a: unknown, b: unknown) {
   return JSON.stringify(stable(a)) === JSON.stringify(stable(b))
 }
 
+function sameSaving(a: SavingState, b: SavingState) {
+  return a.goal === b.goal && a.endDate === b.endDate && a.startedOn === b.startedOn && sameJson(a.moves, b.moves)
+}
+
 function sameState(a: CloudState, b: CloudState) {
-  return sameJson(a.moi, b.moi) && a.nouran.opening === b.nouran.opening && sameJson(a.nouran.moves, b.nouran.moves)
+  return sameJson(a.moi, b.moi) && a.nouran.opening === b.nouran.opening && sameJson(a.nouran.moves, b.nouran.moves) && sameSaving(a.saving, b.saving)
 }
 
 function itemId(item: unknown) {
@@ -126,6 +147,12 @@ function mergeOpening(base: number, local: number, remote: number) {
   return local
 }
 
+function mergeText(base: string, local: string, remote: string) {
+  if (local === remote || remote === base) return local
+  if (local === base) return remote
+  return local
+}
+
 function mergeState(base: CloudState, local: CloudState, remote: CloudState): CloudState {
   return {
     moi: mergeList(base.moi, local.moi, remote.moi),
@@ -133,14 +160,29 @@ function mergeState(base: CloudState, local: CloudState, remote: CloudState): Cl
       opening: mergeOpening(base.nouran.opening, local.nouran.opening, remote.nouran.opening),
       moves: mergeList(base.nouran.moves, local.nouran.moves, remote.nouran.moves),
     },
+    saving: {
+      goal: mergeOpening(base.saving.goal, local.saving.goal, remote.saving.goal),
+      endDate: mergeText(base.saving.endDate, local.saving.endDate, remote.saving.endDate),
+      startedOn: mergeText(base.saving.startedOn, local.saving.startedOn, remote.saving.startedOn),
+      moves: mergeList(base.saving.moves, local.saving.moves, remote.saving.moves),
+    },
   }
+}
+
+function readSaving(value: unknown): SavingState | null {
+  if (value == null) return emptySaving()
+  if (!isRecord(value) || typeof value.goal !== 'number' || !Number.isFinite(value.goal)) return null
+  if (typeof value.endDate !== 'string' || typeof value.startedOn !== 'string' || !Array.isArray(value.moves)) return null
+  return { goal: value.goal, endDate: value.endDate, startedOn: value.startedOn, moves: value.moves }
 }
 
 export function readLocalState(): CloudState {
   const moiRaw = readKept(MOI)
   const nouranRaw = readKept(NOURAN)
+  const savingRaw = readKept(SAVING)
   let moi: unknown[] = []
   let nouran = { opening: 0, moves: [] as unknown[] }
+  let saving = emptySaving()
   try {
     if (moiRaw) {
       const parsed = JSON.parse(moiRaw) as unknown
@@ -159,12 +201,21 @@ export function readLocalState(): CloudState {
   } catch {
     nouran = { opening: 0, moves: [] }
   }
-  return { moi, nouran }
+  try {
+    if (savingRaw) {
+      const parsed = readSaving(JSON.parse(savingRaw) as unknown)
+      if (parsed) saving = parsed
+    }
+  } catch {
+    saving = emptySaving()
+  }
+  return { moi, nouran, saving }
 }
 
 function writeLocal(state: CloudState) {
   writeKept(MOI, JSON.stringify(state.moi), { silent: true })
   writeKept(NOURAN, JSON.stringify(state.nouran), { silent: true })
+  writeKept(SAVING, JSON.stringify(state.saving), { silent: true })
 }
 
 function readBase() {
@@ -180,7 +231,7 @@ function readSnap(): CloudState {
     if (!raw) return emptyState()
     const parsed = JSON.parse(raw) as CloudState
     if (!parsed || !Array.isArray(parsed.moi) || !parsed.nouran || typeof parsed.nouran.opening !== 'number' || !Array.isArray(parsed.nouran.moves)) return emptyState()
-    return { moi: parsed.moi, nouran: { opening: parsed.nouran.opening, moves: parsed.nouran.moves } }
+    return { moi: parsed.moi, nouran: { opening: parsed.nouran.opening, moves: parsed.nouran.moves }, saving: readSaving(parsed.saving) ?? emptySaving() }
   } catch {
     return emptyState()
   }
@@ -196,9 +247,11 @@ function adopt(rev: number, state: CloudState) {
 function parseRemote(body: unknown): RemoteSnapshot | null {
   if (!isRecord(body) || !Array.isArray(body.moi) || !isRecord(body.nouran)) return null
   if (typeof body.nouran.opening !== 'number' || !Array.isArray(body.nouran.moves)) return null
+  const saving = readSaving(body.saving)
+  if (!saving) return null
   const rev = typeof body.rev === 'number' ? body.rev : Number(body.rev)
   if (!Number.isInteger(rev)) return null
-  return { state: { moi: body.moi, nouran: { opening: body.nouran.opening, moves: body.nouran.moves } }, rev }
+  return { state: { moi: body.moi, nouran: { opening: body.nouran.opening, moves: body.nouran.moves }, saving }, rev }
 }
 
 async function readBody(response: Response) {

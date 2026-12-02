@@ -10,15 +10,32 @@ function asData(value) {
   }
 }
 
+function emptySaving() {
+  return { goal: 0, endDate: '', startedOn: '', moves: [] }
+}
+
+function cleanSaving(value) {
+  const saving = asData(value)
+  if (saving == null) return emptySaving()
+  if (!saving || typeof saving !== 'object' || Array.isArray(saving)) return null
+  if (typeof saving.goal !== 'number' || !Number.isFinite(saving.goal)) return null
+  if (typeof saving.endDate !== 'string' || typeof saving.startedOn !== 'string') return null
+  if (!Array.isArray(saving.moves)) return null
+  return { goal: saving.goal, endDate: saving.endDate, startedOn: saving.startedOn, moves: saving.moves }
+}
+
 function clean(body) {
   if (!body || typeof body !== 'object') return null
   const moi = asData(body.moi)
   const nouran = asData(body.nouran)
   if (!Array.isArray(moi)) return null
   if (!nouran || typeof nouran !== 'object' || typeof nouran.opening !== 'number' || !Array.isArray(nouran.moves)) return null
-  const next = { moi, nouran: { opening: nouran.opening, moves: nouran.moves } }
+  const savingProvided = body.saving != null
+  const saving = savingProvided ? cleanSaving(body.saving) : emptySaving()
+  if (!saving) return null
+  const next = { moi, nouran: { opening: nouran.opening, moves: nouran.moves }, saving }
   if (JSON.stringify(next).length > 800000) return null
-  return next
+  return { ...next, savingProvided }
 }
 
 function requestBody(request) {
@@ -43,14 +60,14 @@ export default async function handler(request, response) {
   }
   const sql = await db()
   if (request.method === 'GET') {
-    const rows = await sql`select moi, nouran, rev from app_state where id = 1`
+    const rows = await sql`select moi, nouran, saving, rev from app_state where id = 1`
     const row = rows[0]
-    const cleaned = clean(row ? { moi: row.moi, nouran: row.nouran } : { moi: [], nouran: { opening: 0, moves: [] } })
+    const cleaned = clean(row ? { moi: row.moi, nouran: row.nouran, saving: row.saving ?? null } : { moi: [], nouran: { opening: 0, moves: [] } })
     if (!cleaned) {
       response.status(500).json({ error: 'bad' })
       return
     }
-    response.status(200).json({ ...cleaned, rev: row ? Number(row.rev) : 0 })
+    response.status(200).json({ moi: cleaned.moi, nouran: cleaned.nouran, saving: cleaned.saving, rev: row ? Number(row.rev) : 0 })
     return
   }
   if (request.method === 'PUT') {
@@ -66,8 +83,9 @@ export default async function handler(request, response) {
     const hasBase = Number.isInteger(body.baseRev)
     const existing = await sql`select rev from app_state where id = 1`
     if (!existing.length) {
-      const inserted = await sql`insert into app_state (id, moi, nouran, updated_at, rev)
-        values (1, ${moi}::jsonb, ${nouran}::jsonb, now(), 1)
+      const saving = JSON.stringify(next.saving)
+      const inserted = await sql`insert into app_state (id, moi, nouran, saving, updated_at, rev)
+        values (1, ${moi}::jsonb, ${nouran}::jsonb, ${saving}::jsonb, now(), 1)
         on conflict (id) do nothing
         returning rev`
       if (inserted.length) {
@@ -75,7 +93,7 @@ export default async function handler(request, response) {
         return
       }
     }
-    const currentRows = await sql`select moi, nouran, rev from app_state where id = 1`
+    const currentRows = await sql`select moi, nouran, saving, rev from app_state where id = 1`
     const current = currentRows[0]
     if (!current) {
       response.status(500).json({ error: 'bad' })
@@ -85,18 +103,20 @@ export default async function handler(request, response) {
     const allowed = force || (hasBase && body.baseRev === currentRev) || (!hasBase && currentRev === 0)
     if (!allowed) {
       const cleaned = clean(current)
-      response.status(409).json(cleaned ? { error: 'conflict', ...cleaned, rev: currentRev } : { error: 'conflict', rev: currentRev })
+      response.status(409).json(cleaned ? { error: 'conflict', moi: cleaned.moi, nouran: cleaned.nouran, saving: cleaned.saving, rev: currentRev } : { error: 'conflict', rev: currentRev })
       return
     }
+    const kept = next.savingProvided ? next.saving : (cleanSaving(current.saving) ?? emptySaving())
+    const saving = JSON.stringify(kept)
     const updated = await sql`update app_state
-      set moi = ${moi}::jsonb, nouran = ${nouran}::jsonb, updated_at = now(), rev = rev + 1
+      set moi = ${moi}::jsonb, nouran = ${nouran}::jsonb, saving = ${saving}::jsonb, updated_at = now(), rev = rev + 1
       where id = 1 and rev = ${currentRev}
       returning rev`
     if (!updated.length) {
-      const again = await sql`select moi, nouran, rev from app_state where id = 1`
+      const again = await sql`select moi, nouran, saving, rev from app_state where id = 1`
       const row = again[0]
       const cleaned = row ? clean(row) : null
-      response.status(409).json(cleaned ? { error: 'conflict', ...cleaned, rev: Number(row.rev) } : { error: 'conflict' })
+      response.status(409).json(cleaned ? { error: 'conflict', moi: cleaned.moi, nouran: cleaned.nouran, saving: cleaned.saving, rev: Number(row.rev) } : { error: 'conflict' })
       return
     }
     response.status(200).json({ ok: true, rev: Number(updated[0].rev) })

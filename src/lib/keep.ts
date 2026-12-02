@@ -57,7 +57,7 @@ export function writeKept(key: string, value: string, options?: { silent?: boole
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key === 'mm-simple-v1' || event.key === 'mm-nouran-v1' || (event.key != null && event.key.startsWith('mm-backup:'))) {
+    if (event.key === 'mm-simple-v1' || event.key === 'mm-nouran-v1' || event.key === 'mm-saving-v1' || (event.key != null && event.key.startsWith('mm-backup:'))) {
       emitData()
     }
   })
