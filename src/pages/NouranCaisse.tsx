@@ -153,7 +153,7 @@ export function NouranCaisse() {
   const found = (move: Move) => !needle || move.name.toLowerCase().includes(needle) || move.reason.toLowerCase().includes(needle)
   const cash = cashReport(book.opening, book.moves)
   const openMoves = book.moves.filter((move) => (move.kind === 'credit' || move.kind === 'staff') && leftOf(move) > 0)
-  const credits = book.moves.filter((move) => move.kind === 'credit' && found(move))
+  const credits = book.moves.filter((move) => move.kind === 'credit' && found(move)).sort((a, b) => Number(leftOf(a) <= 0) - Number(leftOf(b) <= 0))
   const staff = book.moves.filter((move) => move.kind === 'staff' && found(move))
   const toCollect = round2(openMoves.filter((move) => move.kind === 'credit').reduce((sum, move) => sum + leftOf(move), 0))
   const staffLeft = round2(openMoves.filter((move) => move.kind === 'staff').reduce((sum, move) => sum + leftOf(move), 0))
