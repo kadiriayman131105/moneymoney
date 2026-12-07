@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { AmountField, Button, DateField, ErrorText, Sheet, TextField } from '../components/ui.tsx'
 import { isISODate, shortDate, todayISO } from '../lib/dates.ts'
 import { amountToInput, mad, parseAmount, round2 } from '../lib/format.ts'
@@ -25,6 +25,7 @@ type Move = {
 type Book = { opening: number; moves: Move[] }
 
 const KEY = 'mm-nouran-v1'
+const PAGE = 6
 
 const KINDS: { id: Kind; label: string; hint: string }[] = [
   { id: 'sale', label: 'Vente', hint: 'Payé tout de suite. L’argent entre dans la caisse.' },
@@ -333,6 +334,7 @@ export function NouranCaisse() {
       <h2 className="mt-5 mb-2 px-1 text-[15px] font-bold">Encaissements</h2>
       <HistoryList
         items={encaissements}
+        resetKey={needle}
         empty={needle ? 'Aucun encaissement.' : 'Les ventes payées et les acomptes s’affichent ici.'}
         onOpen={openFromHistory}
       />
@@ -340,12 +342,13 @@ export function NouranCaisse() {
       <h2 className="mt-5 mb-2 px-1 text-[15px] font-bold">Achats</h2>
       <HistoryList
         items={achats}
+        resetKey={needle}
         empty={needle ? 'Aucun achat.' : 'Parfum, flacons, emballage : l’argent qui sort.'}
         onOpen={openFromHistory}
       />
 
-      <MoveGroup title="Ventes à crédit" moves={credits} onOpen={openEdit} onPayments={openPayments} empty={needle ? 'Aucune vente à crédit.' : 'Les clients qui paient plus tard.'} />
-      <MoveGroup title="Prêts au personnel" moves={staff} onOpen={openEdit} onPayments={openPayments} empty={needle ? 'Aucun prêt.' : 'L’argent donné à l’équipe.'} />
+      <MoveGroup title="Ventes à crédit" resetKey={needle} moves={credits} onOpen={openEdit} onPayments={openPayments} empty={needle ? 'Aucune vente à crédit.' : 'Les clients qui paient plus tard.'} />
+      <MoveGroup title="Prêts au personnel" resetKey={needle} moves={staff} onOpen={openEdit} onPayments={openPayments} empty={needle ? 'Aucun prêt.' : 'L’argent donné à l’équipe.'} />
 
       <button type="button" className="fixed right-4 bottom-6 grid h-14 w-14 place-items-center rounded-full bg-gold text-3xl font-semibold text-on shadow-[0_4px_12px_rgba(8,102,255,0.45)]" aria-label="Ajouter" onClick={() => { resetForm(); setOpen(true) }}>+</button>
 
@@ -448,15 +451,46 @@ function MoveForm({
   )
 }
 
-function MoveGroup({ title, moves, empty, onOpen, onPayments }: { title: string; moves: Move[]; empty: string; onOpen: (move: Move) => void; onPayments: (id: string) => void }) {
+function usePage(resetKey: string) {
+  const [pages, setPages] = useState(1)
+  const [seen, setSeen] = useState(resetKey)
+  if (seen !== resetKey) {
+    setSeen(resetKey)
+    setPages(1)
+  }
+  return { take: pages * PAGE, more: () => setPages((current) => current + 1) }
+}
+
+function LoadMore({ left, onClick }: { left: number; onClick: () => void }) {
+  return (
+    <button type="button" className="mt-2 w-full rounded-lg bg-elev px-4 py-3 text-[15px] font-semibold text-gold shadow-[0_1px_2px_rgba(0,0,0,0.1)]" onClick={onClick}>
+      Charger plus · {left}
+    </button>
+  )
+}
+
+function Paged({ total, take, more, children }: { total: number; take: number; more: () => void; children: ReactNode }) {
+  const left = Math.max(0, total - take)
+  return (
+    <>
+      {children}
+      {left > 0 && <LoadMore left={left} onClick={more} />}
+    </>
+  )
+}
+
+function MoveGroup({ title, moves, empty, resetKey, onOpen, onPayments }: { title: string; moves: Move[]; empty: string; resetKey: string; onOpen: (move: Move) => void; onPayments: (id: string) => void }) {
+  const page = usePage(resetKey)
+  const shown = moves.slice(0, page.take)
   return (
     <section className="mt-5">
       <h2 className="mb-2 px-1 text-[15px] font-bold">{title}</h2>
       {moves.length === 0 ? (
         <p className="rounded-lg bg-elev px-4 py-6 text-center text-[15px] text-muted shadow-[0_1px_2px_rgba(0,0,0,0.1)]">{empty}</p>
       ) : (
+        <Paged total={moves.length} take={page.take} more={page.more}>
         <div className="space-y-2">
-          {moves.map((move) => {
+          {shown.map((move) => {
             const closed = leftOf(move) <= 0
             return (
               <div key={move.id} className={closed ? 'flex items-center gap-2 rounded-lg border border-line bg-elev px-3 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'flex items-center gap-2 rounded-lg border-2 border-[#31a24c] bg-elev px-3 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.08)]'}>
@@ -475,6 +509,7 @@ function MoveGroup({ title, moves, empty, onOpen, onPayments }: { title: string;
             )
           })}
         </div>
+        </Paged>
       )}
     </section>
   )
@@ -518,13 +553,16 @@ function nouranHistory(moves: Move[]): HistoryItem[] {
   return items.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
 }
 
-function HistoryList({ items, empty, onOpen }: { items: HistoryItem[]; empty: string; onOpen: (moveId: string) => void }) {
+function HistoryList({ items, empty, resetKey, onOpen }: { items: HistoryItem[]; empty: string; resetKey: string; onOpen: (moveId: string) => void }) {
+  const page = usePage(resetKey)
   if (items.length === 0) {
     return <p className="rounded-lg bg-elev px-4 py-6 text-center text-[15px] text-muted shadow-[0_1px_2px_rgba(0,0,0,0.1)]">{empty}</p>
   }
+  const shown = items.slice(0, page.take)
   return (
+    <Paged total={items.length} take={page.take} more={page.more}>
     <div className="space-y-2">
-      {items.map((item) => (
+      {shown.map((item) => (
         <button key={item.id} type="button" onClick={() => onOpen(item.moveId)} className={item.tone === 'in' ? 'flex w-full items-center gap-3 rounded-lg border border-[#31a24c] bg-elev px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)]' : 'flex w-full items-center gap-3 rounded-lg border border-[#e41e3f] bg-elev px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)]'}>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-semibold">{item.name}</span>
@@ -536,5 +574,6 @@ function HistoryList({ items, empty, onOpen }: { items: HistoryItem[]; empty: st
         </button>
       ))}
     </div>
+    </Paged>
   )
 }
